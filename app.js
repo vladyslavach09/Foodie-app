@@ -1,6 +1,8 @@
 'use strict';
 const KEY = 'kbzhu-data-v1';
 const MEALS = [['breakfast','Сніданок'],['lunch','Обід'],['dinner','Вечеря'],['snack','Перекуси']];
+const HABITS = [['collagen','Колаген'],['water','Вода'],['creatine','Креатин'],['workout','Тренування']];
+const WEEKDAYS = ['Пн','Вт','Ср','Чт','Пт','Сб','Нд'];
 const $ = s => document.querySelector(s);
 
 let data = load();
@@ -9,13 +11,17 @@ let date = fmt(new Date());
 let draft = {meal: null, product: null};
 let editingId = null;
 let fromAdd = false;
+let dishDraft = null, dishEditId = null, dishFromAdd = false;
 
 function load(){
   try{
     const d = JSON.parse(localStorage.getItem(KEY));
-    if(d && d.products && d.log && d.goals) return d;
+    if(d && d.products && d.log && d.goals){
+      d.habits = d.habits || {};
+      return d;
+    }
   }catch(e){}
-  return {products: [], log: [], goals: {kcal: 2000, protein: 100, fat: 70, carbs: 250}};
+  return {products: [], log: [], goals: {kcal: 2000, protein: 100, fat: 70, carbs: 250}, habits: {}};
 }
 function save(){ localStorage.setItem(KEY, JSON.stringify(data)); }
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
@@ -28,6 +34,13 @@ function dateLabel(){
   if(date === fmt(new Date())) return 'Сьогодні';
   const [y,m,d] = date.split('-').map(Number);
   return new Date(y, m-1, d).toLocaleDateString('uk-UA', {weekday:'short', day:'numeric', month:'long'});
+}
+function weekDates(ds){
+  const [y,m,d] = ds.split('-').map(Number);
+  const dow = (new Date(y, m-1, d).getDay() + 6) % 7;
+  const out = [];
+  for(let i = 0; i < 7; i++) out.push(fmt(new Date(y, m-1, d - dow + i)));
+  return out;
 }
 function esc(s){
   return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -66,6 +79,26 @@ function bar(label, val, goal, unit){
   return `<div class="bar"><div class="barhead"><span>${label}</span><span>${r1(val)} / ${r1(goal)} ${unit}</span></div><div class="track"><div class="fill ${over?'over':''}" style="width:${pct}%"></div></div></div>`;
 }
 
+function viewHabits(){
+  const days = weekDates(date);
+  let h = `<section class="card"><h3>Звички</h3><div class="wk">`;
+  days.forEach((ds, i) => {
+    const d = Number(ds.slice(8));
+    h += `<div class="wkday ${ds === date ? 'sel' : ''}"><span>${WEEKDAYS[i]}</span><b>${d}</b></div>`;
+  });
+  h += `</div>`;
+  HABITS.forEach(([key, name]) => {
+    h += `<div class="habit"><div class="hname">${name}</div><div class="wk">`;
+    days.forEach(ds => {
+      const on = (data.habits[ds] || []).includes(key);
+      h += `<button class="circ ${on ? 'on' : ''} ${ds === date ? 'sel' : ''}" data-a="habit" data-id="${key}|${ds}" aria-label="${name} ${ds}"></button>`;
+    });
+    h += `</div></div>`;
+  });
+  h += `</section>`;
+  return h;
+}
+
 function viewToday(){
   const day = data.log.filter(e => e.date === date);
   const t = totals(day), g = data.goals;
@@ -85,20 +118,37 @@ function viewToday(){
     });
     h += `<button class="add" data-a="addFood" data-id="${key}">+ Додати</button></section>`;
   });
+  h += viewHabits();
   return h;
 }
 
-function productList(q, action){
+function recentRank(){
+  const last = {};
+  data.log.forEach((e, i) => {
+    if(e.pid) last[e.pid] = i;
+    last['n:' + e.name] = i;
+  });
+  return p => Math.max(last[p.id] ?? -1, last['n:' + p.name] ?? -1);
+}
+
+function productList(q, action, noDish, recent){
   const s = q.trim().toLowerCase();
+  const rank = recent ? recentRank() : null;
   const list = data.products
-    .filter(p => p.name.toLowerCase().includes(s))
-    .sort((a,b) => a.name.localeCompare(b.name, 'uk'));
+    .filter(p => p.name.toLowerCase().includes(s) && !(noDish && p.dish))
+    .sort((a,b) => {
+      if(rank){
+        const d = rank(b) - rank(a);
+        if(d) return d;
+      }
+      return a.name.localeCompare(b.name, 'uk');
+    });
   if(!list.length) return `<p class="muted">${data.products.length ? 'Нічого не знайдено.' : 'Список порожній. Додай перший продукт.'}</p>`;
-  return list.map(p => `<button class="item" data-a="${action}" data-id="${p.id}"><span>${esc(p.name)}</span><span class="muted">${r0(p.kcal100)} ккал · Б ${r1(p.p100)} Ж ${r1(p.f100)} В ${r1(p.c100)} (на 100 г)</span></button>`).join('');
+  return list.map(p => `<button class="item" data-a="${action}" data-id="${p.id}"><span>${p.dish ? '🍽 ' : ''}${esc(p.name)}</span><span class="muted">${r0(p.kcal100)} ккал · Б ${r1(p.p100)} Ж ${r1(p.f100)} В ${r1(p.c100)} (на 100 г)</span></button>`).join('');
 }
 
 function viewProducts(){
-  return `<h1>Продукти</h1><input id="pq" class="input" placeholder="Пошук" autocomplete="off"><div id="plist">${productList('', 'editProduct')}</div><button class="primary" data-a="newProduct">+ Новий продукт</button>`;
+  return `<h1>Продукти</h1><input id="pq" class="input" placeholder="Пошук" autocomplete="off"><div id="plist">${productList('', 'editProduct')}</div><button class="primary" data-a="newProduct">+ Новий продукт</button><button class="ghost" data-a="newDish">+ Нова страва</button>`;
 }
 
 function viewSettings(){
@@ -136,8 +186,9 @@ function openAdd(meal){
   const name = MEALS.find(m => m[0] === meal)[1];
   openSheet(`<h2>${name}</h2>
     <input id="aq" class="input" placeholder="Пошук продукту" autocomplete="off">
-    <div id="alist">${productList('', 'pick')}</div>
+    <div id="alist">${productList('', 'pick', false, true)}</div>
     <button class="primary" data-a="newProduct" data-id="fromAdd">+ Новий продукт</button>
+    <button class="ghost" data-a="newDish" data-id="fromAdd">+ Нова страва</button>
     <button class="ghost" data-a="close">Скасувати</button>`);
 }
 
@@ -147,7 +198,7 @@ function pickProduct(id){
   draft.product = p;
   openSheet(`<h2>${esc(p.name)}</h2>
     <div class="muted">На 100 г: ${r0(p.kcal100)} ккал · Б ${r1(p.p100)} Ж ${r1(p.f100)} В ${r1(p.c100)}</div>
-    <label>Грами<input id="grams" class="input" inputmode="decimal" value="100"></label>
+    <label>Грами<input id="grams" class="input" inputmode="decimal" value="${p.dish ? p.total : 100}"></label>
     <div id="preview" class="card"></div>
     <button class="primary" data-a="confirmAdd">Додати</button>
     <button class="ghost" data-a="back">Назад</button>`);
@@ -198,6 +249,70 @@ function saveProduct(){
   else{ closeSheet(); render(); }
 }
 
+/* ---------- Страви ---------- */
+function dishCalc(items){
+  return {w: items.reduce((s,i) => s + i.grams, 0), t: totals(items)};
+}
+
+function openDishForm(id, returnToAdd){
+  dishEditId = id || null;
+  dishFromAdd = !!returnToAdd;
+  if(id){
+    const p = data.products.find(x => x.id === id);
+    dishDraft = {name: p.name, items: p.items.map(i => Object.assign({}, i))};
+  }else{
+    dishDraft = {name: '', items: []};
+  }
+  renderDishForm();
+}
+
+function renderDishForm(){
+  const rows = dishDraft.items.map((it, i) =>
+    `<div class="row"><div style="flex:1;padding-right:8px">${esc(it.name)}</div><div style="display:flex;align-items:center;gap:6px"><input class="input small" data-gi="${i}" inputmode="decimal" value="${it.grams}"><span class="muted">г</span><button class="x" data-a="dishDel" data-id="${i}">✕</button></div></div>`
+  ).join('');
+  openSheet(`<h2>${dishEditId ? 'Редагувати страву' : 'Нова страва'}</h2>
+    <label>Назва<input id="d_name" class="input" value="${esc(dishDraft.name)}"></label>
+    <div>${rows}</div>
+    <button class="ghost" data-a="dishAdd">+ Додати продукт</button>
+    <div id="dpreview" class="card" style="margin-top:12px"></div>
+    <button class="primary" data-a="saveDish">Зберегти страву</button>
+    ${dishEditId ? '<button class="danger" data-a="delDish">Видалити</button>' : ''}
+    <button class="ghost" data-a="${dishFromAdd ? 'back' : 'close'}">Скасувати</button>`);
+  updateDishPreview();
+}
+
+function updateDishPreview(){
+  const el = $('#dpreview');
+  if(!el) return;
+  const {w, t} = dishCalc(dishDraft.items);
+  el.innerHTML = w > 0
+    ? `<strong>${r0(t.kcal)} ккал</strong> · ${r0(w)} г<div class="muted">Б ${r1(t.p)} · Ж ${r1(t.f)} · В ${r1(t.c)}</div>`
+    : '<span class="muted">Додай інгредієнти</span>';
+}
+
+function openDishPicker(){
+  openSheet(`<h2>Інгредієнт</h2>
+    <input id="dq" class="input" placeholder="Пошук продукту" autocomplete="off">
+    <div id="dlist">${productList('', 'dishPick', true, true)}</div>
+    <button class="ghost" data-a="dishBack">Назад</button>`);
+}
+
+function saveDish(){
+  const name = dishDraft.name.trim();
+  if(!name){ alert('Введи назву'); return; }
+  const {w, t} = dishCalc(dishDraft.items);
+  if(w <= 0){ alert('Додай інгредієнти з вагою'); return; }
+  const obj = {
+    name, dish: true, items: dishDraft.items, total: r1(w),
+    kcal100: t.kcal * 100 / w, p100: t.p * 100 / w, f100: t.f * 100 / w, c100: t.c * 100 / w
+  };
+  if(dishEditId) Object.assign(data.products.find(x => x.id === dishEditId), obj);
+  else data.products.push(Object.assign({id: uid()}, obj));
+  save();
+  if(dishFromAdd){ openAdd(draft.meal); }
+  else{ closeSheet(); render(); }
+}
+
 /* ---------- Резервна копія ---------- */
 async function exportData(){
   const json = JSON.stringify(data, null, 2);
@@ -218,6 +333,13 @@ const actions = {
   tab: id => { tab = id; render(); window.scrollTo(0,0); },
   prev: () => { shiftDate(-1); render(); },
   next: () => { shiftDate(1); render(); },
+  habit: id => {
+    const [key, ds] = id.split('|');
+    const list = data.habits[ds] || [];
+    const next = list.includes(key) ? list.filter(k => k !== key) : list.concat(key);
+    if(next.length) data.habits[ds] = next; else delete data.habits[ds];
+    save(); render();
+  },
   addFood: id => openAdd(id),
   pick: id => pickProduct(id),
   back: () => openAdd(draft.meal),
@@ -225,7 +347,7 @@ const actions = {
     const g = num($('#grams').value);
     if(g <= 0){ alert('Введи кількість грамів'); return; }
     const p = draft.product;
-    data.log.push({id: uid(), date, meal: draft.meal, name: p.name, grams: g,
+    data.log.push({id: uid(), date, meal: draft.meal, pid: p.id, name: p.name, grams: g,
       kcal100: p.kcal100, p100: p.p100, f100: p.f100, c100: p.c100});
     save(); closeSheet(); render();
   },
@@ -236,11 +358,31 @@ const actions = {
     }
   },
   newProduct: id => openProductForm(null, id === 'fromAdd'),
-  editProduct: id => openProductForm(id, false),
+  editProduct: id => {
+    const p = data.products.find(x => x.id === id);
+    if(p && p.dish) openDishForm(id, false); else openProductForm(id, false);
+  },
   saveProduct: () => saveProduct(),
   delProduct: () => {
     if(confirm('Видалити продукт? Старі записи в щоденнику залишаться.')){
       data.products = data.products.filter(p => p.id !== editingId);
+      save(); closeSheet(); render();
+    }
+  },
+  newDish: id => openDishForm(null, id === 'fromAdd'),
+  dishAdd: () => openDishPicker(),
+  dishBack: () => renderDishForm(),
+  dishPick: id => {
+    const p = data.products.find(x => x.id === id);
+    if(!p) return;
+    dishDraft.items.push({name: p.name, grams: 100, kcal100: p.kcal100, p100: p.p100, f100: p.f100, c100: p.c100});
+    renderDishForm();
+  },
+  dishDel: i => { dishDraft.items.splice(+i, 1); renderDishForm(); },
+  saveDish: () => saveDish(),
+  delDish: () => {
+    if(confirm('Видалити страву? Старі записи в щоденнику залишаться.')){
+      data.products = data.products.filter(p => p.id !== dishEditId);
       save(); closeSheet(); render();
     }
   },
@@ -269,8 +411,14 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const id = e.target.id;
   if(id === 'pq') $('#plist').innerHTML = productList(e.target.value, 'editProduct');
-  else if(id === 'aq') $('#alist').innerHTML = productList(e.target.value, 'pick');
+  else if(id === 'aq') $('#alist').innerHTML = productList(e.target.value, 'pick', false, true);
+  else if(id === 'dq') $('#dlist').innerHTML = productList(e.target.value, 'dishPick', true, true);
+  else if(id === 'd_name') dishDraft.name = e.target.value;
   else if(id === 'grams') updatePreview();
+  else if(e.target.dataset.gi !== undefined){
+    dishDraft.items[+e.target.dataset.gi].grams = num(e.target.value);
+    updateDishPreview();
+  }
 });
 
 document.addEventListener('change', e => {
@@ -283,6 +431,7 @@ document.addEventListener('change', e => {
       const d = JSON.parse(r.result);
       if(!d.products || !d.log || !d.goals) throw new Error('bad');
       if(confirm('Замінити поточні дані даними з файлу?')){
+        d.habits = d.habits || {};
         data = d; save(); render(); alert('Готово');
       }
     }catch(err){ alert('Цей файл не підходить'); }
