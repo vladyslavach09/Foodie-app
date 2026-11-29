@@ -47,7 +47,7 @@ const PRESET = [
   ['Стевіа', 0, 0, 0, 0],
   ['Грудка куряча варена', 165, 31, 3.6, 0],
   ['Грудка куряча запечена', 165, 31, 3.6, 0],
-    ['Картопля запечена', 93, 2.5, 0.1, 21],
+  ['Картопля запечена', 93, 2.5, 0.1, 21],
   ['Буряк варений', 44, 1.7, 0.2, 10],
   ['Філе трески', 82, 17.8, 0.7, 0],
   ['Філе лосося атлантичного', 208, 20.4, 13.4, 0],
@@ -93,6 +93,7 @@ const PRESET = [
   ['Snickers', 490, 8, 25, 58],
   ['Milky Way', 452, 3, 15, 72],
 ];
+
 const $ = s => document.querySelector(s);
 
 let data = load();
@@ -200,7 +201,7 @@ function viewToday(){
   const day = data.log.filter(e => e.date === date);
   const t = totals(day), g = data.goals;
   const left = g.kcal - t.kcal;
-    let h = '';
+  let h = '';
   if(backupDue()){
     h += `<section class="card"><strong>Копія на сьогодні не збережена</strong><div class="muted">Дані є лише на цьому телефоні</div><button class="primary" data-a="export">Зберегти копію</button></section>`;
   }
@@ -267,7 +268,7 @@ function viewSettings(){
     <button class="primary" data-a="saveGoals">Зберегти ціль</button>
   </section>
   <section class="card"><h3>Резервна копія</h3>
-        <p class="muted">Дані зберігаються лише на цьому телефоні. Остання копія: ${lastBackup() || 'ще не було'}.</p>
+    <p class="muted">Дані зберігаються лише на цьому телефоні. Остання копія: ${lastBackup() || 'ще не було'}.</p>
     <button class="primary" data-a="export">Експорт у файл</button>
     <button class="ghost" data-a="import">Імпорт з файлу</button>
     <input type="file" id="file" accept=".json,application/json" hidden>
@@ -417,6 +418,8 @@ function saveDish(){
   if(dishFromAdd){ openAdd(draft.meal); }
   else{ closeSheet(); render(); }
 }
+
+/* ---------- Вбудований перелік продуктів ---------- */
 function addPreset(){
   if(data.presetDone === PRESET_VERSION) return;
   const names = new Set(data.products.map(p => p.name.trim().toLowerCase()));
@@ -429,6 +432,7 @@ function addPreset(){
   data.presetDone = PRESET_VERSION;
   save();
 }
+
 /* ---------- Резервна копія ---------- */
 async function exportData(){
   const json = JSON.stringify(data, null, 2);
