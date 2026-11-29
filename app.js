@@ -24,6 +24,13 @@ function load(){
   return {products: [], log: [], goals: {kcal: 2000, protein: 100, fat: 70, carbs: 250}, habits: {}};
 }
 function save(){ localStorage.setItem(KEY, JSON.stringify(data)); }
+const BK = 'kbzhu-lastbackup';
+function lastBackup(){ return localStorage.getItem(BK) || ''; }
+function markBackup(){ localStorage.setItem(BK, fmt(new Date())); }
+function backupDue(){
+  if(!data.products.length && !data.log.length) return false;
+  return lastBackup() !== fmt(new Date());
+}
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
 function fmt(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function shiftDate(n){
@@ -103,7 +110,11 @@ function viewToday(){
   const day = data.log.filter(e => e.date === date);
   const t = totals(day), g = data.goals;
   const left = g.kcal - t.kcal;
-  let h = `<div class="datenav"><button data-a="prev">‹</button><strong>${dateLabel()}</strong><button data-a="next">›</button></div>`;
+    let h = '';
+  if(backupDue()){
+    h += `<section class="card"><strong>Копія на сьогодні не збережена</strong><div class="muted">Дані є лише на цьому телефоні</div><button class="primary" data-a="export">Зберегти копію</button></section>`;
+  }
+  h += `<div class="datenav"><button data-a="prev">‹</button><strong>${dateLabel()}</strong><button data-a="next">›</button></div>`;
   h += `<section class="card"><div class="big">${r0(t.kcal)}<small> / ${r0(g.kcal)} ккал</small></div>`;
   h += `<div class="muted">${left >= 0 ? 'Залишилось '+r0(left)+' ккал' : 'Перебір '+r0(-left)+' ккал'}</div>`;
   h += bar('Білки', t.p, g.protein, 'г') + bar('Жири', t.f, g.fat, 'г') + bar('Вуглеводи', t.c, g.carbs, 'г');
@@ -166,7 +177,7 @@ function viewSettings(){
     <button class="primary" data-a="saveGoals">Зберегти ціль</button>
   </section>
   <section class="card"><h3>Резервна копія</h3>
-    <p class="muted">Дані зберігаються лише на цьому телефоні. Раз на тиждень зберігай копію у «Файли».</p>
+        <p class="muted">Дані зберігаються лише на цьому телефоні. Остання копія: ${lastBackup() || 'ще не було'}.</p>
     <button class="primary" data-a="export">Експорт у файл</button>
     <button class="ghost" data-a="import">Імпорт з файлу</button>
     <input type="file" id="file" accept=".json,application/json" hidden>
@@ -323,13 +334,18 @@ async function exportData(){
   const name = 'kbzhu-' + fmt(new Date()) + '.json';
   const file = new File([json], name, {type: 'application/json'});
   if(navigator.canShare && navigator.canShare({files: [file]})){
-    try{ await navigator.share({files: [file]}); return; }
+    try{
+      await navigator.share({files: [file]});
+      markBackup(); render();
+      return;
+    }
     catch(e){ if(e.name === 'AbortError') return; }
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file);
   a.download = name;
   a.click();
+  markBackup(); render();
 }
 
 /* ---------- Дії ---------- */
