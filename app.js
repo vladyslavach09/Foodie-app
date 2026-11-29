@@ -148,7 +148,11 @@ function productList(q, action, noDish, recent){
 }
 
 function viewProducts(){
-  return `<h1>Продукти</h1><input id="pq" class="input" placeholder="Пошук" autocomplete="off"><div id="plist">${productList('', 'editProduct')}</div><button class="primary" data-a="newProduct">+ Новий продукт</button><button class="ghost" data-a="newDish">+ Нова страва</button>`;
+  return `<h1>Продукти</h1>
+  <input id="pq" class="input" placeholder="Пошук" autocomplete="off">
+  <button class="primary" data-a="newProduct">+ Новий продукт</button>
+  <button class="ghost" data-a="newDish">+ Нова страва</button>
+  <div id="plist" style="margin-top:16px">${productList('', 'editProduct')}</div>`;
 }
 
 function viewSettings(){
